@@ -1,5 +1,7 @@
 # ExitShield Agent Guardrails (`v0.2.0`) — by Hype Support
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-jimmyhype-exitshield-agent-guardrails-bb0d1520/badge.svg)](https://www.tensorblock.co/mcp/servers/github-jimmyhype-exitshield-agent-guardrails-bb0d1520)
+
 Zero-dependency **MCP stdio bridge**, **Ed25519 attestation verifier**, and drop-in **pre-trade token exitability guardrails** for **ElizaOS**, **Solana Agent Kit**, and **Coinbase AgentKit**, powered by **[ExitShield x402](https://exitshield-x402.hype-support.workers.dev)**.
 
 ## Why Pre-Trade Exitability Guardrails?
