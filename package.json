@@ -1,0 +1,41 @@
+{
+  "name": "exitshield-agent-guardrails",
+  "version": "0.2.0",
+  "description": "Zero-dependency MCP stdio bridge & pre-trade exitability guardrails for ElizaOS, Solana Agent Kit, and Coinbase AgentKit powered by ExitShield x402.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Hype Support <371716558+jimmyhype@users.noreply.github.com>",
+  "homepage": "https://exitshield-x402.hype-support.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jimmyhype/exitshield-agent-guardrails.git"
+  },
+  "main": "./src/client.mjs",
+  "exports": {
+    ".": "./src/client.mjs",
+    "./plugins/elizaos.mjs": "./plugins/elizaos.mjs",
+    "./plugins/solana-agent-kit.mjs": "./plugins/solana-agent-kit.mjs",
+    "./plugins/agentkit.mjs": "./plugins/agentkit.mjs"
+  },
+  "bin": {
+    "exitshield-mcp": "./bin/exitshield-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "solana",
+    "base",
+    "x402",
+    "mcp",
+    "ai-agents",
+    "elizaos",
+    "token-security",
+    "defi",
+    "token-2022",
+    "agentkit"
+  ]
+}

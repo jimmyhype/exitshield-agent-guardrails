@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jimmyhype/exitshield-agent-guardrails",
+  "title": "ExitShield x402",
+  "description": "On-chain Solana & Base token exit-risk auditor MCP & agent guardrails via x402 USDC.",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/jimmyhype/exitshield-agent-guardrails",
+    "source": "github"
+  },
+  "websiteUrl": "https://exitshield-x402.hype-support.workers.dev",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://exitshield-x402.hype-support.workers.dev/mcp"
+    }
+  ]
+}
