@@ -1,5 +1,5 @@
 /**
- * Solana Agent Kit Pre-Swap Exitability Guardrail powered by ExitShield x402 (v0.2.0).
+ * Solana Agent Kit Pre-Swap Exitability Guardrail powered by ExitShield x402 (v0.3.0).
  * Protects Solana trading agents against Token-2022 permanentDelegate, nonTransferable,
  * defaultAccountState=frozen, high transferFeeConfig bps, transferHook, and freezeAuthority traps.
  */

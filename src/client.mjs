@@ -1,7 +1,8 @@
 /**
- * Zero-dependency ExitShield x402 SDK & offline Ed25519 attestation verifier (v0.2.0).
- * Supports prepaid Bearer `exs_live_...` keys, x402 `X-PAYMENT` headers, and optional
- * 10/day free playground fallback for zero-config onboarding.
+ * Zero-dependency ExitShield x402 SDK & offline Ed25519 attestation verifier (v0.3.0).
+ * Supports x402 v2 (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`, CAIP-2),
+ * legacy x402 v1 (`X-PAYMENT` / `X-PAYMENT-RESPONSE`), prepaid Bearer `exs_live_...` keys,
+ * and optional 10/day free playground fallback for zero-config onboarding.
  */
 
 export const DEFAULT_BASE_URL = "https://exitshield-x402.hype-support.workers.dev";
@@ -23,6 +24,95 @@ export class ExitShieldPaymentRequiredError extends Error {
     this.status = 402;
     this.challenge = challenge;
   }
+}
+
+function utf8ToBase64(str) {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(str, "utf8").toString("base64");
+  }
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToUtf8(b64) {
+  const normalized = String(b64).trim().replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(padded, "base64").toString("utf8");
+  }
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Decodes an x402 Base64 (or raw JSON) header such as `PAYMENT-REQUIRED` or `PAYMENT-RESPONSE`.
+ * UTF-8 safe; returns `null` if empty or invalid.
+ */
+export function decodePaymentRequiredHeader(headerValue) {
+  if (typeof headerValue !== "string") return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  try {
+    const utf8 = base64ToUtf8(trimmed);
+    const parsed = JSON.parse(utf8);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encodes an x402 payment payload object (or raw JSON string) into UTF-8 safe Base64
+ * suitable for the `PAYMENT-SIGNATURE` (v2) or `X-PAYMENT` (v1) HTTP header.
+ */
+export function encodePaymentSignatureHeader(payload) {
+  if (typeof payload === "string") {
+    const trimmed = payload.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{")) {
+      return utf8ToBase64(trimmed);
+    }
+    return trimmed;
+  }
+  if (!payload || typeof payload !== "object") {
+    throw new TypeError("encodePaymentSignatureHeader expects a payment payload object or string");
+  }
+  return utf8ToBase64(JSON.stringify(payload));
+}
+
+/**
+ * Selects the appropriate x402 request header name for a payment payload:
+ * returns `"X-PAYMENT"` when the payload explicitly declares `{ x402Version: 1 }`,
+ * and defaults to x402 v2 `"PAYMENT-SIGNATURE"` otherwise.
+ */
+export function selectX402HeaderName(paymentValue) {
+  if (!paymentValue) return "PAYMENT-SIGNATURE";
+  if (typeof paymentValue === "object") {
+    return paymentValue.x402Version === 1 ? "X-PAYMENT" : "PAYMENT-SIGNATURE";
+  }
+  const decoded = decodePaymentRequiredHeader(String(paymentValue));
+  if (decoded && decoded.x402Version === 1) {
+    return "X-PAYMENT";
+  }
+  return "PAYMENT-SIGNATURE";
 }
 
 export function canonicalJsonStringify(value) {
@@ -96,29 +186,91 @@ export class ExitShieldClient {
   /**
    * @param {object} [options]
    * @param {string} [options.baseUrl]
-   * @param {string} [options.apiKey]           Prepaid Bearer exs_live_... key
-   * @param {string} [options.x402Payment]      x402 X-PAYMENT header payload
-   * @param {function} [options.payX402]        Optional async callback(challenge, requestUrl) => xPaymentHeader
-   * @param {boolean} [options.usePlaygroundFallback] Default true when no apiKey/x402Payment configured
-   * @param {typeof fetch} [options.fetchImpl]
+   * @param {string} [options.apiKey]              Prepaid Bearer exs_live_... key
+   * @param {string|object} [options.paymentSignature] x402 v2 PAYMENT-SIGNATURE payload (or v1 auto-detected)
+   * @param {string|object} [options.x402Payment]  Alias for paymentSignature (auto-selects X-PAYMENT for v1, PAYMENT-SIGNATURE for v2)
+   * @param {function} [options.payX402]           Optional async callback(challenge, requestUrl) => paymentHeaderOrObject
+   * @param {boolean} [options.usePlaygroundFallback] Default true when no apiKey/paymentSignature/x402Payment/payX402 configured
+   * @param {typeof fetch} [options.fetchImpl]     Custom fetch (e.g. wrapped with @x402/fetch)
    */
   constructor(options = {}) {
-    this.baseUrl = (options.baseUrl || process.env.EXITSHIELD_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.apiKey = options.apiKey ?? process.env.EXITSHIELD_API_KEY ?? "";
-    this.x402Payment = options.x402Payment ?? process.env.EXITSHIELD_X402_PAYMENT ?? "";
+    const env = typeof process !== "undefined" && process.env ? process.env : {};
+    this.baseUrl = (options.baseUrl || env.EXITSHIELD_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.apiKey = options.apiKey ?? env.EXITSHIELD_API_KEY ?? "";
+
+    const rawPayment =
+      options.paymentSignature !== undefined
+        ? options.paymentSignature
+        : options.x402Payment !== undefined
+          ? options.x402Payment
+          : env.EXITSHIELD_PAYMENT_SIGNATURE || env.EXITSHIELD_X402_PAYMENT || "";
+
+    this.paymentSignature = rawPayment;
+    this.x402Payment = rawPayment;
     this.payX402 = options.payX402 ?? null;
     this.usePlaygroundFallback = options.usePlaygroundFallback ?? true;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.lastPaymentResponse = null;
+  }
+
+  _paymentHeaderEntry(paymentValue) {
+    const headerName = selectX402HeaderName(paymentValue);
+    const headerValue =
+      typeof paymentValue === "object" && paymentValue !== null
+        ? encodePaymentSignatureHeader(paymentValue)
+        : String(paymentValue);
+    return [headerName, headerValue];
   }
 
   _authHeaders(extra = {}) {
     const headers = { Accept: "application/json", ...extra };
+    const payment = this.paymentSignature || this.x402Payment;
     if (this.apiKey) {
       headers.Authorization = `Bearer ${this.apiKey}`;
-    } else if (this.x402Payment) {
-      headers["X-PAYMENT"] = this.x402Payment;
+    } else if (payment) {
+      const [headerName, headerValue] = this._paymentHeaderEntry(payment);
+      headers[headerName] = headerValue;
     }
     return headers;
+  }
+
+  async _extract402Challenge(res) {
+    const headerVal =
+      (res.headers && typeof res.headers.get === "function"
+        ? res.headers.get("payment-required")
+        : "") || "";
+
+    let bodyJson = null;
+    try {
+      bodyJson = await res.json();
+    } catch {
+      bodyJson = null;
+    }
+
+    const decodedHeader = headerVal ? decodePaymentRequiredHeader(headerVal) : null;
+    if (decodedHeader && typeof decodedHeader === "object") {
+      if (!decodedHeader.error && bodyJson && typeof bodyJson.error === "string") {
+        return { ...decodedHeader, error: bodyJson.error };
+      }
+      return decodedHeader;
+    }
+
+    return bodyJson || { error: "x402 payment required ($0.04 USDC)" };
+  }
+
+  _capturePaymentResponse(res) {
+    if (!res.headers || typeof res.headers.get !== "function") {
+      this.lastPaymentResponse = null;
+      return;
+    }
+    const rawResp =
+      res.headers.get("payment-response") || res.headers.get("x-payment-response") || "";
+    if (!rawResp) {
+      this.lastPaymentResponse = null;
+      return;
+    }
+    const decoded = decodePaymentRequiredHeader(rawResp);
+    this.lastPaymentResponse = decoded || { raw: rawResp };
   }
 
   async _paidFetch(url, init = {}) {
@@ -128,15 +280,16 @@ export class ExitShieldClient {
     });
 
     if (res.status === 402 && typeof this.payX402 === "function") {
-      const challenge = await res.json();
-      const xPayment = await this.payX402(challenge, url);
-      if (xPayment) {
+      const challenge = await this._extract402Challenge(res);
+      const paymentPayload = await this.payX402(challenge, url);
+      if (paymentPayload) {
+        const [headerName, headerValue] = this._paymentHeaderEntry(paymentPayload);
         res = await this.fetchImpl(url, {
           ...init,
           headers: {
             Accept: "application/json",
             ...(init.headers || {}),
-            "X-PAYMENT": xPayment,
+            [headerName]: headerValue,
           },
         });
       } else {
@@ -148,9 +301,9 @@ export class ExitShieldClient {
     }
 
     if (res.status === 402) {
-      const challenge = await res.json();
+      const challenge = await this._extract402Challenge(res);
       throw new ExitShieldPaymentRequiredError(
-        challenge.error || "Payment required ($0.04 USDC via x402 or prepaid exs_live_ API key)",
+        challenge.error || "Payment required ($0.04 USDC via x402 v2/v1 or prepaid exs_live_ API key)",
         challenge,
       );
     }
@@ -159,6 +312,8 @@ export class ExitShieldClient {
     if (!res.ok) {
       throw new Error(data.error || `ExitShield API error (HTTP ${res.status})`);
     }
+
+    this._capturePaymentResponse(res);
     return data;
   }
 
@@ -177,7 +332,9 @@ export class ExitShieldClient {
 
   async auditToken(chain, address) {
     const normalizedChain = String(chain).toLowerCase();
-    const hasPaidAuth = Boolean(this.apiKey || this.x402Payment || this.payX402);
+    const hasPaidAuth = Boolean(
+      this.apiKey || this.paymentSignature || this.x402Payment || this.payX402,
+    );
 
     if (!hasPaidAuth && this.usePlaygroundFallback) {
       return this.auditPlayground(normalizedChain, address);

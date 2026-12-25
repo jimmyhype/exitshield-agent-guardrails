@@ -1,21 +1,24 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency MCP stdio-to-Streamable-HTTP bridge for ExitShield x402 (v0.2.0).
+ * Zero-dependency MCP stdio-to-Streamable-HTTP bridge for ExitShield x402 (v0.3.0).
  * Connects Claude Desktop, Cursor, Windsurf, or Cline over stdio to:
  *   https://exitshield-x402.hype-support.workers.dev/mcp
  *
  * Environment variables:
- *   EXITSHIELD_MCP_URL      (optional; defaults to https://exitshield-x402.hype-support.workers.dev/mcp)
- *   EXITSHIELD_API_KEY      (optional; prepaid Bearer exs_live_... API key)
- *   EXITSHIELD_X402_PAYMENT (optional; x402 X-PAYMENT header payload)
+ *   EXITSHIELD_MCP_URL           (optional; defaults to https://exitshield-x402.hype-support.workers.dev/mcp)
+ *   EXITSHIELD_API_KEY           (optional; prepaid Bearer exs_live_... API key)
+ *   EXITSHIELD_PAYMENT_SIGNATURE (optional; x402 v2 PAYMENT-SIGNATURE Base64 payload)
+ *   EXITSHIELD_X402_PAYMENT      (optional; x402 v2/v1 payment payload; auto-detects PAYMENT-SIGNATURE vs X-PAYMENT)
  */
 
 import readline from "node:readline";
+import { selectX402HeaderName } from "../src/client.mjs";
 
 const MCP_URL =
   process.env.EXITSHIELD_MCP_URL || "https://exitshield-x402.hype-support.workers.dev/mcp";
 const API_KEY = process.env.EXITSHIELD_API_KEY || "";
-const X402_PAYMENT = process.env.EXITSHIELD_X402_PAYMENT || "";
+const PAYMENT_PAYLOAD =
+  process.env.EXITSHIELD_PAYMENT_SIGNATURE || process.env.EXITSHIELD_X402_PAYMENT || "";
 
 function buildHeaders() {
   const headers = {
@@ -24,8 +27,9 @@ function buildHeaders() {
   };
   if (API_KEY) {
     headers.Authorization = `Bearer ${API_KEY}`;
-  } else if (X402_PAYMENT) {
-    headers["X-PAYMENT"] = X402_PAYMENT;
+  } else if (PAYMENT_PAYLOAD) {
+    const headerName = selectX402HeaderName(PAYMENT_PAYLOAD);
+    headers[headerName] = PAYMENT_PAYLOAD;
   }
   return headers;
 }

@@ -1,5 +1,5 @@
 /**
- * ElizaOS Pre-Trade Exitability Guardrail Plugin for ExitShield x402 (v0.2.0).
+ * ElizaOS Pre-Trade Exitability Guardrail Plugin for ExitShield x402 (v0.3.0).
  * Drop into `character.plugins = [exitShieldPlugin]` to audit Solana (SPL/Token-2022)
  * and Base (EVM) tokens before executing swaps.
  */
@@ -28,9 +28,20 @@ export function createExitShieldElizaPlugin(options = {}) {
       typeof runtime?.getSetting === "function" ? runtime.getSetting("EXITSHIELD_API_KEY") : "";
     const runtimeUrl =
       typeof runtime?.getSetting === "function" ? runtime.getSetting("EXITSHIELD_BASE_URL") : "";
+    const runtimePaymentSig =
+      typeof runtime?.getSetting === "function"
+        ? runtime.getSetting("EXITSHIELD_PAYMENT_SIGNATURE") || runtime.getSetting("EXITSHIELD_X402_PAYMENT")
+        : "";
     return new ExitShieldClient({
       ...options,
       apiKey: options.apiKey || runtimeKey || process.env.EXITSHIELD_API_KEY || "",
+      paymentSignature:
+        options.paymentSignature ||
+        options.x402Payment ||
+        runtimePaymentSig ||
+        process.env.EXITSHIELD_PAYMENT_SIGNATURE ||
+        process.env.EXITSHIELD_X402_PAYMENT ||
+        "",
       baseUrl: options.baseUrl || runtimeUrl || process.env.EXITSHIELD_BASE_URL,
     });
   };

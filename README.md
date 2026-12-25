@@ -1,6 +1,6 @@
-# ExitShield Agent Guardrails (`v0.2.0`) — by Hype Support
+# ExitShield Agent Guardrails (`v0.3.0`) — by Hype Support
 
-Zero-dependency **MCP stdio bridge**, **Ed25519 attestation verifier**, and drop-in **pre-trade token exitability guardrails** for **ElizaOS**, **Solana Agent Kit**, and **Coinbase AgentKit**, powered by **[ExitShield x402](https://exitshield-x402.hype-support.workers.dev)**.
+Zero-dependency **x402 v2 + v1 dual-stack SDK**, **MCP stdio bridge**, **Ed25519 attestation verifier**, and drop-in **pre-trade token exitability guardrails** for **ElizaOS**, **Solana Agent Kit**, and **Coinbase AgentKit**, powered by **[ExitShield x402](https://exitshield-x402.hype-support.workers.dev)**.
 
 ## Why Pre-Trade Exitability Guardrails?
 
@@ -8,13 +8,13 @@ Autonomous DeFi trading agents on **Solana** and **Base** can lose capital on a 
 
 ExitShield x402 runs **100% pure on-chain RPC inspection** (zero GoPlus/DexScreener resale) and returns a deterministic `riskScore` (`0..100`), `verdict` (`pass | warn | block`), concrete `flags[]`, block/slot height, and an **Ed25519-signed attestation**.
 
+- **x402 v2 Primary + v1 Dual-Stack (`$0.04 USDC/call`)**: Native **x402 v2** (`PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`, CAIP-2 `eip155:8453`, `eip155:137`, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) via PayAI Facilitator, with seamless legacy **x402 v1** (`X-PAYMENT`) fallback.
 - **10 Free Checks/Day**: Out-of-the-box playground fallback (`POST /api/playground/audit`) with zero signup.
-- **Native x402 (`$0.04 USDC/call`)**: Supports **Base**, **Polygon**, and **Solana** USDC via PayAI Facilitator.
-- **Zero-KYC Prepaid USDC Credits**: `$9` (300 audits) or `$29` (1,200 audits) via Solana, Base, or Polygon USDC at `https://exitshield-x402.hype-support.workers.dev`.
+- **Zero-KYC 1-Click Prepaid USDC Credits**: `$9` (300 audits) or `$29` (1,200 audits) via 1-click MetaMask/Rabby (Base/Polygon) or Phantom (Solana) at `https://exitshield-x402.hype-support.workers.dev` (anti-drainer: exact `transfer()` / `TransferChecked` only — zero `approve()`).
 
-## Quickstart: Remote MCP (Claude Desktop / Cursor / Windsurf / Cline)
+## Quickstart: Remote MCP (`GET /mcp` + `POST /mcp`)
 
-Connect directly to the Remote Streamable HTTP MCP server at `https://exitshield-x402.hype-support.workers.dev/mcp` (or use the zero-dependency stdio bridge):
+Connect directly to the Remote Streamable HTTP MCP server at `https://exitshield-x402.hype-support.workers.dev/mcp` (`GET /mcp` returns free server capabilities; `POST /mcp` serves JSON-RPC 2.0) — or use the zero-dependency stdio bridge in Claude Desktop, Cursor, Windsurf, or Cline:
 
 ```json
 {
@@ -31,10 +31,60 @@ Connect directly to the Remote Streamable HTTP MCP server at `https://exitshield
 }
 ```
 
-Exposed MCP tools (`initialize` and `tools/list` are 100% free):
+You can also authenticate the stdio bridge with x402 v2 (`EXITSHIELD_PAYMENT_SIGNATURE`) or legacy v1 (`EXITSHIELD_X402_PAYMENT`); the bridge auto-selects `PAYMENT-SIGNATURE` (v2 default) or `X-PAYMENT` (when the payload declares `{ x402Version: 1 }`).
+
+Exposed MCP tools (`GET /mcp`, `initialize`, `tools/list`, and `ping` are 100% free):
 - `audit_solana_token` (`{ mint }`)
 - `audit_base_token` (`{ address }`)
 - `batch_exit_check` (`{ tokens: [{ chain, address }] }`, up to 5 tokens)
+
+## Using with x402 v2 (`@x402/fetch` or Custom `payX402` Signer)
+
+### Option A: Official `@x402/fetch` Integration
+
+Pass an `@x402/fetch`-wrapped `fetch` directly into `ExitShieldClient` with `usePlaygroundFallback: false` so paid routes automatically handle `PAYMENT-REQUIRED` -> `PAYMENT-SIGNATURE` -> `PAYMENT-RESPONSE`:
+
+```js
+import { wrapFetchWithPayment } from "@x402/fetch";
+import { ExitShieldClient } from "exitshield-agent-guardrails";
+
+const fetchWithPayment = wrapFetchWithPayment(fetch, yourX402Client);
+
+const client = new ExitShieldClient({
+  fetchImpl: fetchWithPayment,
+  usePlaygroundFallback: false,
+});
+
+const audit = await client.auditSolanaToken("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+console.log({
+  verdict: audit.verdict,
+  riskScore: audit.riskScore,
+  settlement: client.lastPaymentResponse, // decoded PAYMENT-RESPONSE receipt (txHash, network, payer)
+});
+```
+
+### Option B: Custom `payX402` Callback & Base64 Helpers
+
+`ExitShieldClient` decodes the HTTP `402` `PAYMENT-REQUIRED` header automatically (falling back to the JSON body for v1 servers), retries with `PAYMENT-SIGNATURE` (or `X-PAYMENT` if the signed payload has `{ x402Version: 1 }`), and stores the decoded `PAYMENT-RESPONSE` / `X-PAYMENT-RESPONSE` receipt on `client.lastPaymentResponse`:
+
+```js
+import {
+  ExitShieldClient,
+  decodePaymentRequiredHeader,
+  encodePaymentSignatureHeader,
+} from "exitshield-agent-guardrails";
+
+const client = new ExitShieldClient({
+  payX402: async (challenge, requestUrl) => {
+    // challenge is decoded from PAYMENT-REQUIRED (v2) with CAIP-2 accepts (eip155:8453, eip155:137, solana:...)
+    const signedPayload = await signX402V2Payment(challenge, requestUrl);
+    return encodePaymentSignatureHeader(signedPayload); // UTF-8 safe Base64
+  },
+});
+
+const audit = await client.auditBaseToken("0x940181a94A35A4569E4529A3CDfB74e38FD98631");
+console.log("Receipt:", client.lastPaymentResponse);
+```
 
 ## Drop-In Framework Guardrails
 

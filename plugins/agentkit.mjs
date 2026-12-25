@@ -1,5 +1,5 @@
 /**
- * Coinbase AgentKit (Base EVM) Pre-Trade Action Provider & Guardrail powered by ExitShield x402 (v0.2.0).
+ * Coinbase AgentKit (Base EVM) Pre-Trade Action Provider & Guardrail powered by ExitShield x402 (v0.3.0).
  * Inspects Base ERC-20 bytecode opcodes, ERC-1967 proxy slots, owner/paused state,
  * and live Uniswap V2 + Aerodrome WETH/USDC reserves & LP burn ratio before trade execution.
  */
